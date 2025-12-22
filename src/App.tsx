@@ -146,21 +146,23 @@ function App() {
               Log Out
             </button>
 
-            <button
-              onClick={async () => {
-                if (confirm('DANGER: This will delete ALL assignments for EVERYONE. Are you sure you want to reset the game?')) {
-                  const { error } = await supabase.from('assignments').delete().neq('id', '00000000-0000-0000-0000-000000000000'); // Delete all
-                  if (error) alert('Error resetting: ' + error.message);
-                  else {
-                    localStorage.removeItem('gift_exchange_user_id');
-                    window.location.reload();
+            {currentUser.name === 'Dad' && (
+              <button
+                onClick={async () => {
+                  if (confirm('DANGER: This will delete ALL assignments for EVERYONE. Are you sure you want to reset the game?')) {
+                    const { error } = await supabase.from('assignments').delete().neq('id', '00000000-0000-0000-0000-000000000000'); // Delete all
+                    if (error) alert('Error resetting: ' + error.message);
+                    else {
+                      localStorage.removeItem('gift_exchange_user_id');
+                      window.location.reload();
+                    }
                   }
-                }
-              }}
-              className="text-xs text-red-400 hover:text-red-600 border border-red-200 px-2 py-1 rounded"
-            >
-              Reset Entire Game (Admin)
-            </button>
+                }}
+                className="text-xs text-red-400 hover:text-red-600 border border-red-200 px-2 py-1 rounded"
+              >
+                Reset Entire Game (Admin)
+              </button>
+            )}
           </div>
         )}
       </footer>
