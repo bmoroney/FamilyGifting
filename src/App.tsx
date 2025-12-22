@@ -126,7 +126,8 @@ function App() {
         ) : (
           <Wheel
             currentUser={currentUser}
-            candidates={candidates}
+            allSegments={participants.filter(p => p.id !== currentUser.id)} // Show everyone except me
+            validCandidates={candidates} // But only pick from valid ones
             onAssign={handleAssignmentComplete}
           />
         )}

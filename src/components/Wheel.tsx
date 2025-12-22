@@ -4,11 +4,12 @@ import type { Participant, Assignment } from '../types';
 
 interface WheelProps {
     currentUser: Participant;
-    candidates: Participant[];
+    allSegments: Participant[];
+    validCandidates: Participant[];
     onAssign: (assignment: Assignment) => void;
 }
 
-export const Wheel = ({ currentUser, candidates, onAssign }: WheelProps) => {
+export const Wheel = ({ currentUser, allSegments, validCandidates, onAssign }: WheelProps) => {
     const [spinning, setSpinning] = useState(false);
     const controls = useAnimation();
 
@@ -37,17 +38,28 @@ export const Wheel = ({ currentUser, candidates, onAssign }: WheelProps) => {
     };
 
     const handleSpin = async () => {
-        if (spinning || candidates.length === 0) return;
+        if (spinning || validCandidates.length === 0) return;
         setSpinning(true);
 
-        const randomIndex = Math.floor(Math.random() * candidates.length);
-        const winner = candidates[randomIndex];
+        const randomIndex = Math.floor(Math.random() * validCandidates.length);
+        const winner = validCandidates[randomIndex];
 
-        const segmentAngle = 360 / candidates.length;
+        // Find index in the VISUAL segments list
+        const winnerIndex = allSegments.findIndex(p => p.id === winner.id);
+
+        // If for some reason winner isn't in segments (shouldn't happen), fallback
+        if (winnerIndex === -1) {
+            console.error('Winner not found in segments!');
+            setSpinning(false);
+            return;
+        }
+
+        const segmentAngle = 360 / allSegments.length;
 
         // Animation Logic
         const spins = 8;
-        const targetAngle = randomIndex * segmentAngle + segmentAngle / 2;
+        // Target is based on the visual index
+        const targetAngle = winnerIndex * segmentAngle + segmentAngle / 2;
         const targetCorrection = -targetAngle;
         const jitter = (Math.random() - 0.5) * segmentAngle * 0.5;
         const finalRotation = 360 * spins + targetCorrection + jitter;
@@ -87,7 +99,7 @@ export const Wheel = ({ currentUser, candidates, onAssign }: WheelProps) => {
         setSpinning(false);
     };
 
-    if (candidates.length === 0) {
+    if (validCandidates.length === 0) {
         return (
             <div className="text-center card">
                 <h3 className="text-2xl font-serif text-christmas-red mb-2">Uh oh!</h3>
@@ -112,9 +124,9 @@ export const Wheel = ({ currentUser, candidates, onAssign }: WheelProps) => {
                     className="w-full h-full rounded-full border-[6px] border-christmas-gold shadow-2xl overflow-hidden relative"
                     style={{
                         background: `conic-gradient(
-                ${candidates.map((_, i) => {
-                            const start = (i / candidates.length) * 100;
-                            const end = ((i + 1) / candidates.length) * 100;
+                ${allSegments.map((_, i) => {
+                            const start = (i / allSegments.length) * 100;
+                            const end = ((i + 1) / allSegments.length) * 100;
                             const color = colors[i % colors.length];
                             return `${color} ${start}% ${end}%`;
                         }).join(', ')}
@@ -122,9 +134,10 @@ export const Wheel = ({ currentUser, candidates, onAssign }: WheelProps) => {
                     }}
                     animate={controls}
                 >
-                    {candidates.map((p, i) => {
-                        const angle = (360 / candidates.length);
+                    {allSegments.map((p, i) => {
+                        const angle = (360 / allSegments.length);
                         const rotation = i * angle + angle / 2;
+
                         return (
                             <div
                                 key={p.id}
