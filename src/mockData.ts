@@ -1,4 +1,4 @@
-import { Participant } from './types';
+import type { Participant } from './types';
 
 export const MOCK_PARTICIPANTS: Participant[] = [
     { id: '1', name: 'Mom', image: '/images/mom.jpg' },
