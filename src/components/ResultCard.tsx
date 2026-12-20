@@ -1,59 +1,60 @@
-import type { Assignment, Participant } from '../types';
+import type { Participant } from '../types';
 import { motion } from 'framer-motion';
-import { useState, useEffect } from 'react';
+import { useEffect } from 'react';
+import confetti from 'canvas-confetti';
+import { jingle } from '../lib/sound';
 
 interface ResultCardProps {
-    assignment: Assignment;
-    allParticipants: Participant[];
+    receiver: Participant;
+    celebrate: boolean; // true right after spinning: confetti, jingle and a big entrance
 }
 
-export const ResultCard = ({ assignment, allParticipants }: ResultCardProps) => {
-    const receiver = allParticipants.find(p => p.id === assignment.receiver_id);
-    const [revealed, setRevealed] = useState(false);
+function confettiBurst() {
+    const colors = ['#e11d2e', '#14a44d', '#ffc83d', '#ffffff'];
+    const shapes = ['❄️', '🎄', '⭐'].map(text => confetti.shapeFromText({ text, scalar: 2 }));
+    const base = { colors, disableForReducedMotion: true, zIndex: 50 };
+    confetti({ ...base, particleCount: 120, spread: 100, startVelocity: 55, origin: { y: 0.3 } });
+    confetti({ ...base, particleCount: 40, spread: 120, scalar: 2, shapes, origin: { y: 0.3 } });
+    setTimeout(() => {
+        confetti({ ...base, particleCount: 60, angle: 60, spread: 70, origin: { x: 0, y: 0.6 } });
+        confetti({ ...base, particleCount: 60, angle: 120, spread: 70, origin: { x: 1, y: 0.6 } });
+    }, 350);
+}
 
+/** Who you're buying for. */
+export const ResultCard = ({ receiver, celebrate }: ResultCardProps) => {
     useEffect(() => {
-        const timer = setTimeout(() => setRevealed(true), 500);
-        return () => clearTimeout(timer);
-    }, []);
-
-    if (!receiver) return <div>Error: Person not found</div>;
+        if (!celebrate) return;
+        confettiBurst();
+        jingle();
+    }, [celebrate]);
 
     return (
         <motion.div
-            initial={{ opacity: 0, scale: 0.8 }}
+            initial={celebrate ? { opacity: 0, scale: 0.8 } : false}
             animate={{ opacity: 1, scale: 1 }}
-            className="card w-full text-center bg-white/90 backdrop-blur-sm border-4 border-christmas-gold"
+            className="card w-full flex items-center gap-4 py-4 text-left"
         >
-            <h3 className="text-3xl text-christmas-green mb-4 font-serif font-bold">You got...</h3>
-
-            {revealed && (
-                <motion.div
-                    initial={{ scale: 0.5, opacity: 0 }}
+            <motion.img
+                src={receiver.image}
+                alt={receiver.name}
+                initial={celebrate ? { y: 120, scale: 0.2, rotate: -30 } : false}
+                animate={{ y: 0, scale: 1, rotate: 0 }}
+                transition={{ type: 'spring', bounce: 0.6, delay: 0.2 }}
+                className="w-24 md:w-28 shrink-0 drop-shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
+            />
+            <div className="min-w-0">
+                <p className="font-bold text-christmas-cream/90">Ho ho ho! You're Secret Santa for...</p>
+                <motion.p
+                    initial={celebrate ? { scale: 3, opacity: 0 } : false}
                     animate={{ scale: 1, opacity: 1 }}
-                    transition={{ type: "spring", bounce: 0.5 }}
-                    className="flex flex-col items-center"
+                    transition={{ type: 'spring', bounce: 0.5, delay: 0.5 }}
+                    className="title-glow text-5xl md:text-6xl leading-tight origin-left"
                 >
-                    <motion.div
-                        animate={{
-                            rotate: [0, -5, 5, -5, 0],
-                            transition: { duration: 2, repeat: Infinity }
-                        }}
-                    >
-                        <img
-                            src={receiver.image}
-                            alt={receiver.name}
-                            className="w-48 h-48 rounded-full object-cover border-4 border-christmas-gold shadow-lg mb-6 bg-gray-200"
-                        />
-                    </motion.div>
-
-                    <p className="text-5xl font-serif text-christmas-red font-bold mb-6">
-                        {receiver.name}
-                    </p>
-                    <p className="text-gray-500 italic">
-                        Shh! Keep it a secret! 🤫
-                    </p>
-                </motion.div>
-            )}
+                    {receiver.name}!
+                </motion.p>
+                <p className="text-sm text-christmas-cream/70">🤫 Shh! It's a secret!</p>
+            </div>
         </motion.div>
     );
 };

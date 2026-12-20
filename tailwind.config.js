@@ -8,15 +8,19 @@ export default {
         extend: {
             colors: {
                 christmas: {
-                    red: '#b91c1c', // red-700
-                    green: '#15803d', // green-700
-                    gold: '#eab308', // yellow-500
-                    cream: '#fef3c7', // amber-100
+                    red: '#e11d2e',
+                    deep: '#8f0d1a',
+                    green: '#14a44d',
+                    pine: '#0d5c2e',
+                    gold: '#ffc83d',
+                    cream: '#fff6e0',
+                    night: '#0b1d2e',
                 }
             },
-            animation: {
-                'spin-slow': 'spin 3s linear infinite',
-            }
+            fontFamily: {
+                display: ['"Mountains of Christmas"', 'cursive'],
+                sans: ['Fredoka', 'system-ui', 'sans-serif'],
+            },
         },
     },
     plugins: [],

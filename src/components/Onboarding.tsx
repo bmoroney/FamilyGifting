@@ -1,35 +1,40 @@
 import type { Participant } from '../types';
 import { motion } from 'framer-motion';
+import { Ornament } from './Ornament';
 
 interface OnboardingProps {
     onSelect: (user: Participant) => void;
     participants: Participant[];
 }
 
-export const Onboarding = ({ onSelect, participants }: OnboardingProps) => {
-    return (
-        <div className="w-full">
-            <h2 className="text-3xl text-center mb-8 font-serif text-christmas-green drop-shadow-sm font-bold">Who are you?</h2>
-            <div className="grid grid-cols-2 gap-4">
-                {participants.map((person) => (
-                    <motion.button
-                        key={person.id}
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.95 }}
-                        onClick={() => onSelect(person)}
-                        className="btn-primary py-4 px-2 bg-white text-christmas-red border-2 border-christmas-red hover:bg-christmas-red hover:text-white transition-colors shadow-md flex flex-col items-center gap-2 h-auto rounded-xl"
-                    >
-                        <div className="relative">
-                            <img
-                                src={person.image}
-                                alt={person.name}
-                                className="w-24 h-24 rounded-full object-cover border-4 border-christmas-gold shadow-sm bg-gray-200"
-                            />
-                        </div>
-                        <span className="text-xl font-bold">{person.name}</span>
-                    </motion.button>
-                ))}
-            </div>
+/** Everyone hangs on the tree as an ornament; tap yours. */
+export const Onboarding = ({ onSelect, participants }: OnboardingProps) => (
+    <div className="w-full">
+        <h2 className="title-glow text-5xl md:text-6xl text-center mb-2">Who are you?</h2>
+        <p className="text-center text-christmas-cream/80 mb-3">Tap your ornament to step up to the Wheel</p>
+
+        <div className="flex flex-wrap justify-center gap-x-6 gap-y-2">
+            {participants.map((person, i) => (
+                <motion.button
+                    key={person.id}
+                    initial={{ y: -200, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    transition={{ type: 'spring', bounce: 0.5, delay: i * 0.08 }}
+                    whileHover={{ scale: 1.1 }}
+                    whileTap={{ scale: 0.9, rotate: -8 }}
+                    onClick={() => onSelect(person)}
+                    className="group flex flex-col items-center focus:outline-none"
+                    aria-label={`I'm ${person.name}`}
+                >
+                    <div className="swing flex flex-col items-center" style={{ animationDelay: `${-i * 0.45}s` }}>
+                        <div className="w-px h-4 bg-christmas-gold/60" />
+                        <Ornament person={person} index={i} size={96} />
+                        <span className="mt-2 px-3 py-0.5 rounded-full bg-christmas-pine text-christmas-cream font-bold text-lg shadow-md border-2 border-christmas-gold group-hover:bg-christmas-red transition-colors">
+                            {person.name}
+                        </span>
+                    </div>
+                </motion.button>
+            ))}
         </div>
-    );
-};
+    </div>
+);

@@ -1,181 +1,253 @@
-import { useState } from 'react';
-import { motion, useAnimation } from 'framer-motion';
-import type { Participant, Assignment } from '../types';
+import { useEffect, useRef, useState } from 'react';
+import { animate, motion, useAnimate, useMotionValue, type AnimationPlaybackControls } from 'framer-motion';
+import type { Participant } from '../types';
+import { tick, whoosh } from '../lib/sound';
 
 interface WheelProps {
-    currentUser: Participant;
     allSegments: Participant[];
-    validCandidates: Participant[];
-    onAssign: (assignment: Assignment) => void;
+    onSpin: () => Promise<string | null>; // asks the server to pick; returns the receiver's id
+    onDone: (receiverId: string) => void;
+    onSpinningChange?: (spinning: boolean) => void;
 }
 
-export const Wheel = ({ currentUser, allSegments, validCandidates, onAssign }: WheelProps) => {
+const R = 170; // radius of the wedges, in SVG units (viewBox is ±210)
+const RIM_BULBS = 28;
+const BULB_COLORS = ['#ff3b3b', '#ffc83d', '#2ee86a', '#3bb4ff', '#ff6bd6'];
+
+/** Point on a circle, angle in degrees clockwise from 12 o'clock. */
+const polar = (deg: number, r: number) => {
+    const rad = (deg * Math.PI) / 180;
+    return [r * Math.sin(rad), -r * Math.cos(rad)];
+};
+
+const wedgePath = (from: number, to: number) => {
+    const [x0, y0] = polar(from, R);
+    const [x1, y1] = polar(to, R);
+    return `M0,0 L${x0},${y0} A${R},${R} 0 ${to - from > 180 ? 1 : 0} 1 ${x1},${y1} Z`;
+};
+
+/** Red and green alternate; with an odd count, the last wedge is peppermint white so no two neighbors match. */
+const wedgeColor = (i: number, n: number) =>
+    n % 2 === 1 && i === n - 1 ? '#fff6e0' : i % 2 === 0 ? '#e11d2e' : '#14a44d';
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export const Wheel = ({ allSegments, onSpin, onDone, onSpinningChange }: WheelProps) => {
     const [spinning, setSpinning] = useState(false);
-    const controls = useAnimation();
+    const [landedId, setLandedId] = useState<string | null>(null);
+    const rotation = useMotionValue(0);
+    const idle = useRef<AnimationPlaybackControls | null>(null);
+    const [flapper, animateFlapper] = useAnimate();
 
-    // Sound Effect Helper
-    const playClickSound = () => {
-        const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
-        if (!AudioContext) return;
+    const n = allSegments.length;
+    const seg = 360 / n;
 
-        const ctx = new AudioContext();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+    // Lazy drift while waiting, so the wheel never looks dead.
+    useEffect(() => {
+        if (reducedMotion()) return;
+        idle.current = animate(rotation, rotation.get() + 360, { duration: 50, ease: 'linear', repeat: Infinity });
+        return () => idle.current?.stop();
+    }, [rotation]);
 
-        osc.connect(gain);
-        gain.connect(ctx.destination);
+    // Click and flick the pointer each time a peg passes it.
+    useEffect(() => {
+        let lastPeg = Math.floor(rotation.get() / seg);
+        let lastClick = 0;
+        return rotation.on('change', v => {
+            const peg = Math.floor(v / seg);
+            if (peg === lastPeg) return;
+            lastPeg = peg;
+            const now = performance.now();
+            if (now - lastClick < 35) return;
+            lastClick = now;
+            tick();
+            if (flapper.current) animateFlapper(flapper.current, { rotate: [0, v > 0 ? -28 : 28, 0] }, { duration: 0.12 });
+        });
+    }, [rotation, seg, flapper, animateFlapper]);
 
-        // Wood-block-ish click
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(800, ctx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.1);
-
-        gain.gain.setValueAtTime(0.1, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
-
-        osc.start();
-        osc.stop(ctx.currentTime + 0.1);
+    const setBusy = (busy: boolean) => {
+        setSpinning(busy);
+        onSpinningChange?.(busy);
     };
 
     const handleSpin = async () => {
-        if (spinning || validCandidates.length === 0) return;
-        setSpinning(true);
+        if (spinning) return;
+        setBusy(true);
+        idle.current?.stop();
+        whoosh();
 
-        const randomIndex = Math.floor(Math.random() * validCandidates.length);
-        const winner = validCandidates[randomIndex];
+        // Wind back for drama while the server makes the pick.
+        const start = rotation.get();
+        const [winnerId] = await Promise.all([
+            onSpin(),
+            animate(rotation, start - 30, { duration: 0.6, ease: 'easeOut' }),
+        ]);
 
-        // Find index in the VISUAL segments list
-        const winnerIndex = allSegments.findIndex(p => p.id === winner.id);
-
-        // If for some reason winner isn't in segments (shouldn't happen), fallback
-        if (winnerIndex === -1) {
-            console.error('Winner not found in segments!');
-            setSpinning(false);
+        const winnerIndex = allSegments.findIndex(p => p.id === winnerId);
+        if (!winnerId || winnerIndex === -1) {
+            await animate(rotation, start, { duration: 0.4 });
+            setBusy(false);
             return;
         }
 
-        const segmentAngle = 360 / allSegments.length;
-
-        // Animation Logic
-        const spins = 8;
-        // Target is based on the visual index
-        const targetAngle = winnerIndex * segmentAngle + segmentAngle / 2;
-        const targetCorrection = -targetAngle;
-        const jitter = (Math.random() - 0.5) * segmentAngle * 0.5;
-        const finalRotation = 360 * spins + targetCorrection + jitter;
-
-        // Simulate clicking sound
-        const duration = 5000;
-        const startTime = Date.now();
-        const clickInterval = setInterval(() => {
-            const elapsed = Date.now() - startTime;
-            if (elapsed > duration) {
-                clearInterval(clickInterval);
-                return;
-            }
-            if (Math.random() > 0.7) playClickSound();
-        }, 100);
-
-        await controls.start({
-            rotate: finalRotation,
-            transition: {
-                duration: 5,
-                type: "spring",
-                damping: 50,
-                stiffness: 50,
-                restDelta: 0.5 // Stop sooner (when rotation slows to <0.5)
-            },
+        // Land with the winner's wedge under the pointer, a little off-center so it looks natural.
+        const center = winnerIndex * seg + seg / 2;
+        const jitter = (Math.random() - 0.5) * seg * 0.6;
+        const now = rotation.get();
+        const offset = ((((-center + jitter) - now) % 360) + 360) % 360;
+        await animate(rotation, now + 360 * 8 + offset, {
+            duration: reducedMotion() ? 1 : 7.5,
+            ease: [0.1, 0.7, 0.12, 1],
         });
 
-        clearInterval(clickInterval);
-
-        // No delay - instant reveal
-        // await new Promise(resolve => setTimeout(resolve, 50));
-
-        onAssign({
-            giver_id: currentUser.id,
-            receiver_id: winner.id,
-        });
-        setSpinning(false);
+        setLandedId(winnerId);
+        setTimeout(() => {
+            setBusy(false);
+            onDone(winnerId);
+        }, 1600);
     };
 
-    if (validCandidates.length === 0) {
-        return (
-            <div className="text-center card">
-                <h3 className="text-2xl font-serif text-christmas-red mb-2">Uh oh!</h3>
-                <p>No valid candidates left to pick!</p>
-                <p className="text-sm text-gray-500 mt-2">(This shouldn't happen with our logic)</p>
-            </div>
-        );
-    }
-
-    const colors = ['#b91c1c', '#15803d', '#b45309', '#047857', '#991b1b'];
-
     return (
-        <div className="flex flex-col items-center gap-8">
-            <div className="relative w-80 h-80 md:w-96 md:h-96">
-                {/* Pointer */}
-                <div className="absolute -top-6 left-1/2 -translate-x-1/2 z-20">
-                    <div className="w-0 h-0 border-l-[20px] border-l-transparent border-r-[20px] border-r-transparent border-t-[40px] border-t-christmas-gold drop-shadow-xl" />
-                </div>
+        <div className="flex flex-col items-center gap-6">
+            <div className="relative w-[min(92vw,440px)] aspect-square">
+                {/* Glow behind the wheel */}
+                <div className={`absolute inset-[-6%] rounded-full blur-2xl transition-opacity duration-700 bg-[radial-gradient(circle,#ffc83d_0%,#e11d2e55_45%,transparent_70%)] ${spinning ? 'opacity-90' : 'opacity-40'}`} />
 
-                {/* The Wheel */}
-                <motion.div
-                    className="w-full h-full rounded-full border-[6px] border-christmas-gold shadow-2xl overflow-hidden relative"
-                    style={{
-                        background: `conic-gradient(
-                ${allSegments.map((_, i) => {
-                            const start = (i / allSegments.length) * 100;
-                            const end = ((i + 1) / allSegments.length) * 100;
-                            const color = colors[i % colors.length];
-                            return `${color} ${start}% ${end}%`;
-                        }).join(', ')}
-              )`
-                    }}
-                    animate={controls}
-                >
-                    {allSegments.map((p, i) => {
-                        const angle = (360 / allSegments.length);
-                        const rotation = i * angle + angle / 2;
+                {/* Spinning part: wedges, faces, names and pegs */}
+                <motion.div className="absolute inset-0" style={{ rotate: rotation }}>
+                    <svg viewBox="-210 -210 420 420" className="w-full h-full overflow-visible">
+                        <defs>
+                            <pattern id="peppermint" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                                <rect width="7" height="14" fill="#ffffff" opacity="0.16" />
+                            </pattern>
+                            <pattern id="candy" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                                <rect width="5" height="14" fill="#e11d2e" opacity="0.35" />
+                            </pattern>
+                        </defs>
 
-                        return (
-                            <div
-                                key={p.id}
-                                className="absolute top-0 left-1/2 w-[1px] h-1/2 origin-bottom flex flex-col justify-start items-center pt-4"
-                                style={{
-                                    transform: `rotate(${rotation}deg)`,
-                                }}
-                            >
-                                <div className="flex flex-col items-center gap-1 -ml-10 w-20">
-                                    {/* Increased size from w-12 h-12 to w-20 h-20 */}
-                                    <img
-                                        src={p.image}
-                                        alt={p.name}
-                                        className="w-16 h-16 md:w-20 md:h-20 rounded-full border-2 border-white object-cover shadow-sm bg-white"
-                                        style={{ transform: `rotate(${-rotation}deg)` }}
-                                    />
-                                    <span className="text-white font-bold text-sm drop-shadow-md truncate w-full text-center bg-black/20 rounded px-1">
-                                        {p.name}
-                                    </span>
-                                </div>
-                            </div>
-                        );
-                    })}
+                        {allSegments.map((p, i) => {
+                            const color = wedgeColor(i, n);
+                            const path = wedgePath(i * seg, (i + 1) * seg);
+                            return (
+                                <g key={p.id}>
+                                    <path d={path} fill={color} stroke="#fff" strokeWidth="2" />
+                                    <path d={path} fill={color === '#fff6e0' ? 'url(#candy)' : 'url(#peppermint)'} />
+                                    {landedId === p.id && (
+                                        <motion.path
+                                            d={path}
+                                            fill="#fff"
+                                            initial={{ opacity: 0 }}
+                                            animate={{ opacity: [0, 0.75, 0, 0.75, 0, 0.75, 0.2] }}
+                                            transition={{ duration: 1.4 }}
+                                        />
+                                    )}
+                                </g>
+                            );
+                        })}
+
+                        {/* Faces and names, upright when their wedge reaches the pointer */}
+                        {allSegments.map((p, i) => (
+                            <g key={p.id} transform={`rotate(${i * seg + seg / 2})`}>
+                                <image href={p.image} x={-32} y={-R + 24} width={64} height={96} preserveAspectRatio="xMidYMin meet" />
+                                <text
+                                    y={-R + 34}
+                                    textAnchor="middle"
+                                    className="font-sans font-bold"
+                                    fontSize="15"
+                                    fill={wedgeColor(i, n) === '#fff6e0' ? '#8f0d1a' : '#fff'}
+                                    stroke={wedgeColor(i, n) === '#fff6e0' ? '#fff' : '#0006'}
+                                    strokeWidth="3"
+                                    paintOrder="stroke"
+                                >
+                                    {p.name}
+                                </text>
+                            </g>
+                        ))}
+
+                        {/* Pegs between wedges */}
+                        {allSegments.map((_, i) => {
+                            const [x, y] = polar(i * seg, R - 6);
+                            return <circle key={i} cx={x} cy={y} r="5" fill="#ffc83d" stroke="#8f0d1a" strokeWidth="1.5" />;
+                        })}
+                    </svg>
                 </motion.div>
 
-                {/* Center Decor */}
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 bg-white rounded-full shadow-inner flex items-center justify-center border-4 border-christmas-gold z-10">
-                    <span className="text-3xl">🎄</span>
+                {/* Fixed candy-cane rim with chasing lights */}
+                <svg viewBox="-210 -210 420 420" className="absolute inset-0 w-full h-full overflow-visible pointer-events-none">
+                    <circle r="186" fill="none" stroke="#fff" strokeWidth="26" />
+                    <circle r="186" fill="none" stroke="#e11d2e" strokeWidth="26" strokeDasharray="14 14" />
+                    <circle r="199" fill="none" stroke="#0d5c2e" strokeWidth="3" />
+                    <circle r="173" fill="none" stroke="#0d5c2e" strokeWidth="3" />
+                    {Array.from({ length: RIM_BULBS }, (_, i) => {
+                        const [x, y] = polar((i * 360) / RIM_BULBS, 186);
+                        const color = BULB_COLORS[i % BULB_COLORS.length];
+                        return (
+                            <circle
+                                key={i}
+                                cx={x}
+                                cy={y}
+                                r="6"
+                                fill={color}
+                                className="bulb"
+                                style={{
+                                    color,
+                                    animationDelay: `${(i % 4) * (spinning ? 0.06 : 0.35)}s`,
+                                    ['--blink' as string]: spinning ? '0.25s' : '1.4s',
+                                }}
+                            />
+                        );
+                    })}
+                </svg>
+
+                {/* Pointer: a star with a flapper that kicks on each peg */}
+                <div className="absolute left-1/2 -top-[7%] -translate-x-1/2 z-20 flex flex-col items-center pointer-events-none">
+                    <span className="text-5xl drop-shadow-[0_0_12px_#ffc83d]">⭐</span>
+                    <div ref={flapper} className="-mt-3" style={{ transformOrigin: '50% 0' }}>
+                        <svg width="34" height="46" viewBox="0 0 34 46">
+                            <path d="M2,0 L32,0 L17,44 Z" fill="#ffc83d" stroke="#8f0d1a" strokeWidth="3" strokeLinejoin="round" />
+                        </svg>
+                    </div>
                 </div>
+
+                {/* Ripples and a gold halo calling attention to the button */}
+                {!spinning && !landedId && (
+                    <>
+                        {[0, 0.8].map(delay => (
+                            <motion.div
+                                key={delay}
+                                className="absolute left-1/2 top-1/2 -ml-[15%] -mt-[15%] w-[30%] h-[30%] rounded-full border-4 border-christmas-gold pointer-events-none z-10"
+                                initial={{ scale: 1, opacity: 0.9 }}
+                                animate={{ scale: 1.9, opacity: 0 }}
+                                transition={{ duration: 1.6, delay, repeat: Infinity, ease: 'easeOut' }}
+                            />
+                        ))}
+                    </>
+                )}
+
+                {/* The big red button in the middle */}
+                <motion.button
+                    onClick={handleSpin}
+                    disabled={spinning}
+                    whileHover={{ scale: 1.12 }}
+                    whileTap={{ scale: 0.88 }}
+                    animate={spinning ? { rotate: 360 } : { scale: [1, 1.1, 1] }}
+                    transition={spinning ? { duration: 1, repeat: Infinity, ease: 'linear' } : { duration: 0.9, repeat: Infinity }}
+                    className="candy-border absolute left-1/2 top-1/2 -ml-[15%] -mt-[15%] w-[30%] h-[30%] rounded-full z-10 shadow-[0_0_0_4px_#ffc83d,0_0_40px_10px_#ffc83d99] flex items-center justify-center text-white font-display font-bold text-4xl md:text-5xl leading-none drop-shadow disabled:cursor-wait"
+                    aria-label="Spin the wheel"
+                >
+                    {spinning ? '🎄' : 'SPIN!'}
+                </motion.button>
             </div>
 
-            <button
-                onClick={handleSpin}
-                disabled={spinning}
-                className="btn-primary text-2xl px-12 py-4 shadow-xl border-4 border-christmas-gold disabled:opacity-50 disabled:grayscale transition-all transform hover:scale-105 active:scale-95"
-            >
-                {spinning ? 'Spinning...' : 'SPIN!'}
-            </button>
+            {!spinning && !landedId && (
+                <motion.p
+                    animate={{ y: [0, -8, 0] }}
+                    transition={{ duration: 0.8, repeat: Infinity }}
+                    className="-mt-2 title-glow text-3xl"
+                >
+                    👆 Tap SPIN!
+                </motion.p>
+            )}
         </div>
     );
 };
