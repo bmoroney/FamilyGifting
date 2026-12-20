@@ -9,7 +9,7 @@ import type { Participant } from './types';
 import family from './family.json';
 import { getStatus, spin, type Status } from './lib/api';
 import { AdminPanel } from './components/AdminPanel';
-import { IDEAS_REQUIRED } from './rules';
+import { IDEAS_REQUIRED, isListDone } from './rules';
 import { isMuted, setMuted, startMusic, stopMusic, audioLocked } from './lib/sound';
 
 const participants: Participant[] = family;
@@ -106,7 +106,7 @@ function App() {
   };
 
   const receiver = participants.find(p => p.id === status?.receiver_id);
-  const ideasMissing = Boolean(receiver && status && status.my_ideas.length < IDEAS_REQUIRED);
+  const ideasMissing = Boolean(receiver && status && !isListDone(status.my_ideas));
 
   // Holiday music from the landing page until the wheel starts spinning.
   // Browsers only allow sound after a tap, click or key press, so it also

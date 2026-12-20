@@ -90,26 +90,27 @@ app.post('/api/spin', (req, res) => {
   res.json({ receiver_id: receiverId });
 });
 
-// Save someone's wish-list ideas (exactly three, each non-empty).
+// Save someone's wish-list ideas. Saved as they type, so a partly filled list is fine;
+// the list counts as done once all three are filled in.
 app.put('/api/ideas/:personId', (req, res) => {
   const id = req.params.personId;
   if (!IDS.includes(id)) return res.status(400).json({ error: 'Unknown person' });
   const ideas = req.body?.ideas;
-  if (!Array.isArray(ideas) || ideas.length !== IDEAS_REQUIRED) {
-    return res.status(400).json({ error: `Please enter ${IDEAS_REQUIRED} ideas` });
+  if (!Array.isArray(ideas) || ideas.length > IDEAS_REQUIRED || ideas.some(i => typeof i !== 'string')) {
+    return res.status(400).json({ error: `Send up to ${IDEAS_REQUIRED} ideas` });
   }
-  const clean = ideas.map(i => (typeof i === 'string' ? i.trim() : ''));
-  if (clean.some(i => !i)) return res.status(400).json({ error: `Please fill in all ${IDEAS_REQUIRED} ideas` });
+  const clean = Array.from({ length: IDEAS_REQUIRED }, (_, i) => (ideas[i] ?? '').trim());
   if (clean.some(i => i.length > IDEA_MAX_LENGTH)) {
     return res.status(400).json({ error: `Keep each idea under ${IDEA_MAX_LENGTH} characters` });
   }
 
   const data = load();
   const season = seasonOf(data);
-  season.ideas[id] = clean;
+  if (clean.every(i => !i)) delete season.ideas[id];
+  else season.ideas[id] = clean;
   data[currentSeason()] = season;
   save(data);
-  res.json({ ideas: clean });
+  res.json({ ideas: season.ideas[id] ?? [] });
 });
 
 // Admin-only routes need the ADMIN_PASSWORD (sent in the request body).

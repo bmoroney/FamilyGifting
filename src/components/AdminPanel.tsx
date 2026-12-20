@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Participant } from '../types';
 import { getAdminOverview, resetGame, type AdminPerson } from '../lib/api';
-import { IDEAS_REQUIRED } from '../rules';
+import { isListDone } from '../rules';
 
 interface AdminPanelProps {
     password: string;
@@ -44,7 +44,7 @@ export function AdminPanel({ password, participants, onClose, onAuthFailed, onRe
     };
 
     const spun = people?.filter(p => p.receiver_id).length ?? 0;
-    const listsDone = people?.filter(p => p.ideas.length === IDEAS_REQUIRED).length ?? 0;
+    const listsDone = people?.filter(p => isListDone(p.ideas)).length ?? 0;
 
     return (
         <section className="w-full flex flex-col gap-4">
@@ -81,8 +81,11 @@ export function AdminPanel({ password, participants, onClose, onAuthFailed, onRe
                                                 <span className="text-christmas-cream/60 font-normal italic">hasn't spun yet</span>
                                             )}
                                         </p>
-                                        {p.ideas.length === IDEAS_REQUIRED ? (
-                                            <p className="text-sm text-christmas-cream/80 break-words">📝 {p.ideas.join(' · ')}</p>
+                                        {p.ideas.some(i => i.trim()) ? (
+                                            <p className="text-sm text-christmas-cream/80 break-words">
+                                                📝 {p.ideas.filter(i => i.trim()).join(' · ')}
+                                                {!isListDone(p.ideas) && <span className="text-red-300"> (not finished)</span>}
+                                            </p>
                                         ) : (
                                             <p className="text-sm text-red-300">📝 No wish list yet</p>
                                         )}
